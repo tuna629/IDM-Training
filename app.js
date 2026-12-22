@@ -1,41 +1,74 @@
 (function(){
 "use strict";
-const C=window.CONCEPTS,S=window.SEQUENCES,SC=window.SCENARIOS;
-const STORE="idm_logistik4_ki_v1";
-const MODES={all:{label:"Gesamtes Skript",cats:["grundlagen","scm","transport_lager","digital_ki","nachhaltigkeit"]},basic:{label:"Grundlagen & SCM",cats:["grundlagen","scm"]},tl:{label:"Transport & Lager",cats:["transport_lager"]},digi:{label:"Digitalisierung & KI",cats:["digital_ki"]},green:{label:"Nachhaltigkeit",cats:["nachhaltigkeit"]}};
-let state=load(),filter="all";
-function load(){try{const x=JSON.parse(localStorage.getItem(STORE)||"null");if(x&&Array.isArray(x.tests)&&Array.isArray(x.usedIds)){if(!x.nextNumber)x.nextNumber=(x.tests.length?Math.max(...x.tests.map(t=>t.number||0))+1:1);return x}}catch(e){}return{tests:[],usedIds:[],active:0,mode:"all",nextNumber:1}}
-function save(){localStorage.setItem(STORE,JSON.stringify(state))}
-function rand(n){return Math.floor(Math.random()*n)}
-function sample(a,n){const b=[...a];for(let i=b.length-1;i>0;i--){const j=rand(i+1);[b[i],b[j]]=[b[j],b[i]]}return b.slice(0,n)}
-function choice(a){return a[rand(a.length)]}
-function shuffle(a){return sample(a,a.length)}
-function esc(s){return String(s).replace(/[&<>"']/g,m=>({"&":"&amp;","<":"&lt;",">":"&gt;","\"":"&quot;","'":"&#39;"}[m]))}
-function hash(str){let h=2166136261;for(let i=0;i<str.length;i++){h^=str.charCodeAt(i);h=Math.imul(h,16777619)}return(h>>>0).toString(36)}
-function qid(s){return"q_"+hash(s)}
-function cats(mode){return MODES[mode].cats}
-function pool(mode){return C.filter(x=>cats(mode).includes(x.category))}
-function finish(q,ops,correct){const z=shuffle(ops.map((text,i)=>({text,correct:correct.includes(i)})));q.options=z.map(x=>x.text);q.correct=z.map((x,i)=>x.correct?i:null).filter(x=>x!==null);return q}
-function near(t,p,n=3){let r=p.filter(x=>x.id!==t.id&&x.group===t.group);if(r.length<n)r=r.concat(p.filter(x=>x.id!==t.id&&x.category===t.category&&!r.some(y=>y.id===x.id)));if(r.length<n)r=r.concat(p.filter(x=>x.id!==t.id&&!r.some(y=>y.id===x.id)));return sample(r,n)}
-function defQ(mode){const p=pool(mode),t=choice(p),d=near(t,p,3);return finish({id:qid("def|"+t.id),level:"easy",kind:"Begriff",prompt:"Welcher Begriff passt zu dieser Beschreibung?\n\n„"+t.definition+"“",explain:t.term+": "+t.definition+"."},[t,...d].map(x=>x.term),[0])}
-function reverseQ(mode){const p=pool(mode),t=choice(p),d=near(t,p,3);return finish({id:qid("rev|"+t.id),level:"easy",kind:"Definition",prompt:"Welche Beschreibung passt zu „"+t.term+"“?",explain:"Passend ist: "+t.definition+"."},[t,...d].map(x=>x.definition),[0])}
-function compareQ(mode){const p=pool(mode),groups={};p.forEach(x=>(groups[x.group]??=[]).push(x));const valid=Object.values(groups).filter(g=>g.length>=3);if(!valid.length)return defQ(mode);const g=choice(valid),t=choice(g),d=sample(g.filter(x=>x.id!==t.id),3);return finish({id:qid("cmp|"+t.id+"|"+d.map(x=>x.id).sort().join(",")),level:"easy",kind:"Vergleich",prompt:"Welcher Begriff ist gemeint?\n\n"+t.definition,explain:"Gesucht ist "+t.term+"."},[t,...d].map(x=>x.term),[0])}
-function pairQ(mode,negative=false){const p=pool(mode),t=choice(p);let g=p.filter(x=>x.group===t.group);if(g.length<3)g=p.filter(x=>x.category===t.category);let terms=sample(g,Math.min(4,g.length));while(terms.length<4){const x=choice(p.filter(y=>!terms.some(z=>z.id===y.id)));terms.push(x)}const cp=new Set(sample([0,1,2,3],Math.random()<.7?1:2)),opts=[],map=[];for(let i=0;i<4;i++){const d=cp.has(i)?terms[i]:choice(terms.filter((_,j)=>j!==i));opts.push(terms[i].term+" — "+d.definition);map.push(terms[i].id+"="+d.id)}const cor=[0,1,2,3].filter(i=>negative?!cp.has(i):cp.has(i));return finish({id:qid((negative?"pn|":"p|")+map.slice().sort().join("|")),level:"medium",kind:negative?"NICHT korrekt":"Zuordnung",prompt:negative?"Welche Zuordnung/en ist/sind NICHT korrekt?":"Welche Zuordnung/en ist/sind korrekt?",explain:"Bei den richtigen Zuordnungen stimmen Begriff und Beschreibung überein."},opts,cor)}
-function scenarioQ(mode,preferEasy=true){const p=SC.filter(x=>cats(mode).includes(x.category)&&(!preferEasy||x.level==="easy")),f=SC.filter(x=>cats(mode).includes(x.category)),s=choice(p.length?p:f);return finish({id:qid("sc|"+s.id),level:s.level||"easy",kind:"Praxisfall",prompt:s.prompt,explain:s.explain},s.options,s.correct)}
-function sequenceQ(mode){const p=S.filter(x=>cats(mode).includes(x.category));if(!p.length)return defQ(mode);const s=choice(p),right=s.items.join(" → "),wrong=[];let n=0;while(wrong.length<3&&n++<100){const x=shuffle(s.items).join(" → ");if(x!==right&&!wrong.includes(x))wrong.push(x)}return finish({id:qid("seq|"+s.id),level:"medium",kind:"Reihenfolge",prompt:"Welche Reihenfolge ist richtig?\n\n"+s.title,explain:"Richtig: "+right+"."},[right,...wrong],[0])}
-function candidate(mode){const r=Math.random();if(r<.32)return defQ(mode);if(r<.54)return reverseQ(mode);if(r<.66)return compareQ(mode);if(r<.87)return scenarioQ(mode,true);if(r<.93)return scenarioQ(mode,false);if(r<.97)return sequenceQ(mode);return pairQ(mode,Math.random()<.35)}
-function candidateCat(cat){const map={grundlagen:"basic",scm:"basic",transport_lager:"tl",digital_ki:"digi",nachhaltigkeit:"green"},mode=map[cat]||"all",ss=SC.filter(x=>x.category===cat&&x.level==="easy");if(ss.length&&Math.random()<.6){const s=choice(ss);return finish({id:qid("sc|"+s.id),level:s.level,kind:"Praxisfall",prompt:s.prompt,explain:s.explain},s.options,s.correct)}const p=C.filter(x=>x.category===cat),t=choice(p),d=near(t,p,3);return finish({id:qid("def|"+t.id),level:"easy",kind:"Begriff",prompt:"Welcher Begriff passt zu dieser Beschreibung?\n\n„"+t.definition+"“",explain:t.term+": "+t.definition+"."},[t,...d].map(x=>x.term),[0])}
-function generate(mode){const used=new Set(state.usedIds),local=new Set(),out=[];if(mode==="all"){for(const cat of MODES.all.cats){let q=null,n=0;while(n++<500){q=candidateCat(cat);if(q&&!used.has(q.id)&&!local.has(q.id))break}if(q&&!used.has(q.id)&&!local.has(q.id)){out.push(q);local.add(q.id)}}}let n=0;while(out.length<20&&n++<30000){const q=candidate(mode);if(!q||used.has(q.id)||local.has(q.id))continue;out.push(q);local.add(q.id)}return out.length===20?shuffle(out):null}
-function start(){const mode=document.getElementById("mode").value,qs=generate(mode);if(!qs){alert("Der Pool mit wirklich neuen Fragen ist für diesen Themenbereich ausgeschöpft. Der Fragenpool kann später erweitert werden.");return}const t={number:state.nextNumber++,mode,questions:qs,attempts:[{answers:{},evaluated:false,score:null}],activeAttempt:0,createdAt:new Date().toISOString()};state.tests.push(t);state.usedIds.push(...qs.map(x=>x.id));if(state.tests.length>100)state.tests=state.tests.slice(-100);state.active=state.tests.length-1;state.mode=mode;filter="all";save();render()}
+const BANK=window.QUESTIONS;
+const STORE="idm_agiles_projektmanagement_v1";
+const MODES={all:"Gesamtes Skript",A:"Grundlagen & Projektmanagement",B:"Kommunikation & Mindset",C:"Scrum",D:"Weitere agile Prozessmodelle",E:"Methoden & Techniken",F:"Hybrid, Change & Skalierung"};
+const LEVELS={e:12,m:6,h:2};
+let state=load(),filter="all",storageFailed=false;
+const $=id=>document.getElementById(id);
+function fresh(){return {tests:[],usedIds:[],active:0,mode:"all",nextNumber:1}}
+function load(){try{const x=JSON.parse(localStorage.getItem(STORE)||"null");if(x&&Array.isArray(x.tests)&&Array.isArray(x.usedIds)&&MODES[x.mode])return x}catch(e){}return fresh()}
+function save(){try{localStorage.setItem(STORE,JSON.stringify(state));return true}catch(e){storageFailed=true;notice("Der Browser konnte den Verlauf nicht dauerhaft speichern. Aktuelle Tests bleiben bis zum Schließen dieser Seite verfügbar.");return false}}
+function notice(s){$("notice").textContent=s;$("notice").hidden=!s}
+function shuffle(a){const b=[...a];for(let i=b.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[b[i],b[j]]=[b[j],b[i]]}return b}
+function esc(s){return String(s).replace(/[&<>"']/g,m=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[m]))}
+function unused(mode){const used=new Set(state.usedIds);return BANK.filter(q=>(mode==="all"||q.category===mode)&&!used.has(q.id))}
+function poolInfo(){const n=unused($("mode").value).length;$("pool").textContent=n+" unverwendete Fragen in diesem Bereich · "+Math.floor(n/20)+" vollständige neue Tests möglich";$("new").disabled=n<20;$("new").title=n<20?"Für einen neuen Test werden mindestens 20 unverwendete Fragen benötigt.":""}
+function selectBalanced(candidates,count){
+ const groups={};for(const q of shuffle(candidates))(groups[q.category]??=[]).push(q);
+ const total=candidates.length;
+ if(!total||count<=0)return [];
+ const plan=Object.entries(groups).map(([cat,qs])=>{const quota=qs.length*count/total;return {cat,qs,n:Math.floor(quota),fraction:quota%1,tie:Math.random()}});
+ let remaining=count-plan.reduce((s,p)=>s+p.n,0);
+ for(const p of plan.sort((a,b)=>b.fraction-a.fraction||b.tie-a.tie)){if(remaining>0&&p.n<p.qs.length){p.n++;remaining--}}
+ return plan.flatMap(p=>p.qs.slice(0,p.n));
+}
+function shuffledOptions(q){const a=shuffle(q.options.map((text,i)=>({text,right:q.correct.includes(i)})));return {...q,options:a.map(x=>x.text),correct:a.map((x,i)=>x.right?i:-1).filter(i=>i>=0)}}
+function generate(mode){
+ const available=unused(mode);if(available.length<20)return null;
+ const picked=[];
+ for(const [lv,n] of Object.entries(LEVELS))picked.push(...selectBalanced(available.filter(q=>q.level===lv),Math.min(n,available.filter(q=>q.level===lv).length)));
+ if(picked.length<20){const ids=new Set(picked.map(q=>q.id));picked.push(...selectBalanced(available.filter(q=>!ids.has(q.id)),20-picked.length))}
+ return shuffle(picked).map(shuffledOptions)
+}
+function start(){const mode=$("mode").value,qs=generate(mode);if(!qs){notice("Für diesen Bereich sind weniger als 20 unverwendete Fragen verfügbar. Bitte einen anderen Themenbereich wählen oder einen alten Test wiederholen.");return}
+ const t={number:state.nextNumber++,mode,questions:qs,attempts:[{answers:{},evaluated:false,score:null}],activeAttempt:0,createdAt:new Date().toISOString()};
+ state.tests.push(t);state.usedIds.push(...qs.map(x=>x.id));state.active=state.tests.length-1;state.mode=mode;filter="all";notice("");save();render();window.scrollTo({top:0,behavior:"smooth"})}
 function T(){return state.tests[state.active]}
 function A(){const t=T();return t?t.attempts[t.activeAttempt]:null}
-function score(q,sel){const k=q.correct.length;let s=0;for(const i of sel)s+=q.correct.includes(i)?1/k:-1/k;return Math.max(0,Math.min(1,s))}
-function evaluate(){const t=T(),a=A();if(!t||!a||a.evaluated)return;let total=0;t.questions.forEach(q=>total+=score(q,a.answers[q.id]||[]));a.score=Math.round(total*100)/100;a.evaluated=true;filter="all";save();render();scrollTo({top:0,behavior:"smooth"})}
-function retry(){const t=T();if(!t)return;t.attempts.push({answers:{},evaluated:false,score:null});t.activeAttempt=t.attempts.length-1;filter="all";save();render()}
-window.toggleAnswer=function(id,i,ch){const a=A();if(!a||a.evaluated)return;a.answers[id]=a.answers[id]||[];if(ch&&!a.answers[id].includes(i))a.answers[id].push(i);if(!ch)a.answers[id]=a.answers[id].filter(x=>x!==i);save()}
-window.openTest=function(i){state.active=i;filter="all";save();render()}
-window.openAttempt=function(i){const t=T();t.activeAttempt=i;filter="all";save();render()}
-function render(){document.getElementById("mode").value=state.mode||"all";if(!state.tests.length){start();return}const tabs=document.getElementById("tabs");tabs.innerHTML="";state.tests.forEach((t,i)=>{const b=document.createElement("button");b.className="tab "+(i===state.active?"active":"");b.textContent="Test "+t.number;b.onclick=()=>openTest(i);tabs.appendChild(b)});const t=T(),a=A(),answered=Object.values(a.answers).filter(x=>x&&x.length).length;let h="<b>Test "+t.number+"</b> · "+MODES[t.mode].label+" · Versuch "+(t.activeAttempt+1)+" von "+t.attempts.length+" · "+answered+"/20 beantwortet";if(a.evaluated)h+="<div class='score'>"+a.score.toFixed(2)+" / 20 Punkte</div>";h+="<div class='muted'>Bisher verwendete Fragen in diesem Browser: "+state.usedIds.length+"</div>";if(t.attempts.length>1){h+="<div class='attempts'>";t.attempts.forEach((x,i)=>h+="<button onclick='openAttempt("+i+")'>Versuch "+(i+1)+(x.evaluated?" · "+x.score.toFixed(2)+" P":"")+"</button>");h+="</div>"}document.getElementById("status").innerHTML=h;document.getElementById("eval").disabled=a.evaluated;document.getElementById("retry").disabled=!a.evaluated;document.getElementById("errors").disabled=!a.evaluated;document.getElementById("allbtn").disabled=!a.evaluated;const quiz=document.getElementById("quiz");quiz.innerHTML="";t.questions.forEach((q,qi)=>{const sel=a.answers[q.id]||[],pts=a.evaluated?score(q,sel):null;if(filter==="errors"&&a.evaluated&&pts===1)return;let html="<div class='meta'>Frage "+(qi+1)+" von 20 · "+esc(q.kind||"Frage")+"</div><div class='question'>"+esc(q.prompt).replace(/\n/g,"<br>")+"</div>";q.options.forEach((op,oi)=>{let cls="option",note="";if(a.evaluated){const c=q.correct.includes(oi),s=sel.includes(oi);if(c&&s){cls+=" correct";note=" <small>– richtig gewählt</small>"}else if(!c&&s){cls+=" wrong";note=" <small>– falsch gewählt</small>"}else if(c&&!s){cls+=" missed";note=" <small>– richtig, aber nicht gewählt</small>"}}html+="<label class='"+cls+"'><input type='checkbox' "+(sel.includes(oi)?"checked ":"")+(a.evaluated?"disabled ":"")+"onchange='toggleAnswer(\""+q.id+"\","+oi+",this.checked)'><span><b>"+String.fromCharCode(97+oi)+")</b> "+esc(op)+note+"</span></label>"});if(a.evaluated)html+="<div class='feedback'><b>Richtige Lösung:</b> "+q.correct.map(i=>String.fromCharCode(97+i)).join(", ")+" · <b>Punkte:</b> "+pts.toFixed(2)+"/1<br>"+esc(q.explain)+"</div>";const card=document.createElement("section");card.className="card";card.innerHTML=html;quiz.appendChild(card)})}
-function reset(){if(!confirm("Wirklich den kompletten Testverlauf in diesem Browser löschen? Danach können alte Fragen wieder erscheinen."))return;localStorage.removeItem(STORE);state={tests:[],usedIds:[],active:0,mode:"all",nextNumber:1};filter="all";render()}
-document.getElementById("eval").onclick=evaluate;document.getElementById("new").onclick=start;document.getElementById("retry").onclick=retry;document.getElementById("errors").onclick=()=>{filter="errors";render()};document.getElementById("allbtn").onclick=()=>{filter="all";render()};document.getElementById("mode").onchange=e=>{state.mode=e.target.value;save()};document.getElementById("resetHistory").onclick=reset;render();
+function score(q,sel){const k=q.correct.length;return Math.max(0,Math.min(1,(sel.filter(i=>q.correct.includes(i)).length-sel.filter(i=>!q.correct.includes(i)).length)/k))}
+function evaluate(){const t=T(),a=A();if(!t||!a||a.evaluated)return;const total=t.questions.reduce((sum,q)=>sum+score(q,a.answers[q.id]||[]),0);a.score=Math.round(total*100)/100;a.evaluated=true;filter="all";save();render();window.scrollTo({top:0,behavior:"smooth"})}
+function retry(){const t=T();if(!t||!A().evaluated)return;t.attempts.push({answers:{},evaluated:false,score:null});t.activeAttempt=t.attempts.length-1;filter="all";save();render();window.scrollTo({top:0,behavior:"smooth"})}
+function updateAnswered(){if(!$("answered"))return;const a=A();$("answered").textContent=Object.values(a.answers).filter(x=>x.length).length+"/20 beantwortet"}
+function render(){
+ $("mode").value=state.mode;poolInfo();
+ if(!state.tests.length){start();return}
+ const tabs=$("tabs");tabs.textContent="";state.tests.forEach((t,i)=>{const b=document.createElement("button");b.className="tab "+(i===state.active?"active":"");b.textContent="Test "+t.number;b.onclick=()=>{state.active=i;filter="all";save();render()};tabs.appendChild(b)});
+ const t=T(),a=A(),answered=Object.values(a.answers).filter(x=>x.length).length;
+ let h="<b>Test "+t.number+"</b> · "+esc(MODES[t.mode])+" · Versuch "+(t.activeAttempt+1)+" von "+t.attempts.length+" · <span id='answered'>"+answered+"/20 beantwortet</span>";
+ if(a.evaluated)h+="<div class='score'>"+a.score.toFixed(2).replace(".",",")+" / 20 Punkte · "+(a.score*5).toFixed(1).replace(".",",")+" %</div>";
+ const counts=t.questions.reduce((o,q)=>(o[q.level]++,o),{e:0,m:0,h:0});
+ h+="<div class='muted'>"+counts.e+" leicht · "+counts.m+" mittel · "+counts.h+" schwierig · "+state.usedIds.length+" / "+BANK.length+" Fragen bereits verwendet</div>";
+ $("status").innerHTML=h;
+ if(t.attempts.length>1){let bar=document.createElement("div");bar.className="attempts";t.attempts.forEach((x,i)=>{const b=document.createElement("button");b.className=i===t.activeAttempt?"active":"";b.textContent="Versuch "+(i+1)+(x.evaluated?" · "+x.score.toFixed(2).replace(".",",")+" P":"");b.onclick=()=>{t.activeAttempt=i;filter="all";save();render()};bar.appendChild(b)});$("status").appendChild(bar)}
+ for(const id of ["eval","evalBottom"])$(id).disabled=a.evaluated;
+ for(const id of ["retry","errors","allbtn"])$(id).disabled=!a.evaluated;
+ $("evalBottom").hidden=a.evaluated;
+ const quiz=$("quiz");quiz.textContent="";let shown=0;
+ t.questions.forEach((q,qi)=>{const sel=a.answers[q.id]||[],pts=a.evaluated?score(q,sel):null;if(filter==="errors"&&a.evaluated&&pts===1)return;shown++;
+ const card=document.createElement("section");card.className="card";card.dataset.question=q.id;
+ card.innerHTML="<div class='question-head'><div class='meta'>Frage "+(qi+1)+" von 20 · "+esc(q.kind)+"</div><button class='info-button' type='button' aria-expanded='false'>ⓘ Skriptstelle</button></div><div class='info-note' hidden>Vgl. IDM, Agiles Projektmanagement, S. "+esc(q.page)+" (gedruckte Seitenzahl).</div><div class='question'>"+esc(q.prompt)+"</div>";
+ const ib=card.querySelector(".info-button"),info=card.querySelector(".info-note");ib.onclick=()=>{info.hidden=!info.hidden;ib.setAttribute("aria-expanded",String(!info.hidden))};
+ q.options.forEach((op,oi)=>{const label=document.createElement("label");label.className="option";let note="";
+ if(a.evaluated){const c=q.correct.includes(oi),s=sel.includes(oi);if(c&&s){label.classList.add("correct");note=" – richtig gewählt"}else if(!c&&s){label.classList.add("wrong");note=" – falsch gewählt"}else if(c&&!s){label.classList.add("missed");note=" – richtig, nicht gewählt"}}
+ const checkbox=document.createElement("input");checkbox.type="checkbox";checkbox.checked=sel.includes(oi);checkbox.disabled=a.evaluated;checkbox.onchange=()=>{const current=A();if(current.evaluated)return;const ans=new Set(current.answers[q.id]||[]);if(checkbox.checked)ans.add(oi);else ans.delete(oi);current.answers[q.id]=[...ans];save();updateAnswered()};
+ const span=document.createElement("span");span.innerHTML="<b>"+String.fromCharCode(97+oi)+")</b> "+esc(op)+(note?" <small>"+esc(note)+"</small>":"");label.append(checkbox,span);card.appendChild(label)});
+ if(a.evaluated){const feedback=document.createElement("div");feedback.className="feedback";feedback.innerHTML="<b>Richtige Lösung:</b> "+q.correct.map(i=>String.fromCharCode(97+i)).join(", ")+" · <b>Punkte:</b> "+pts.toFixed(2).replace(".",",")+"/1<br>"+esc(q.explain)+"<div class='source'>Vgl. IDM, Agiles Projektmanagement, S. "+esc(q.page)+".</div>";card.appendChild(feedback)}quiz.appendChild(card)});
+ if(!shown)quiz.innerHTML="<div class='status empty'>Keine Fehler in diesem Versuch.</div>";
+ if(storageFailed)notice("Der Browser konnte den Verlauf nicht dauerhaft speichern. Aktuelle Tests bleiben bis zum Schließen dieser Seite verfügbar.");
+}
+function reset(){if(!confirm("Wirklich alle Tests dieses Faches und ihre Versuche in diesem Browser löschen? Danach können dieselben Fragen wieder erscheinen."))return;state=fresh();filter="all";try{localStorage.removeItem(STORE)}catch(e){}render()}
+if(!Array.isArray(BANK)||BANK.length<20){notice("Die Fragenbank konnte nicht geladen werden. Bitte die Seite neu laden.");return}
+$("new").onclick=start;$("eval").onclick=evaluate;$("evalBottom").onclick=evaluate;$("retry").onclick=retry;$("errors").onclick=()=>{filter="errors";render()};$("allbtn").onclick=()=>{filter="all";render()};$("mode").onchange=e=>{state.mode=e.target.value;save();poolInfo()};$("resetHistory").onclick=reset;$("top").onclick=()=>window.scrollTo({top:0,behavior:"smooth"});
+render()
 })();
