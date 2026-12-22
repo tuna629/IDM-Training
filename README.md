@@ -1,9 +1,9 @@
-# IDM Logistik 4.0 & KI – Prüfungstrainer
+# IDM Prüfungstrainer – Agiles Projektmanagement
 
-Diese Version ersetzt den bisherigen Trainer im Repository `IDM-Training`.
+## GitHub Pages
+ZIP entpacken und sämtliche enthaltenen Dateien in das bestehende Repository IDM-Training hochladen. Gleichnamige Dateien ersetzen. GitHub Pages muss nicht erneut eingerichtet werden. Die URL bleibt unverändert. Nach dem Update die Seite neu laden.
 
-## Upload
-Die Dateien in diesem Ordner in das bestehende GitHub-Repository hochladen und gleichnamige Dateien ersetzen. GitHub Pages muss nicht neu eingerichtet werden.
+## Fragenbank
+180 eigenständig formulierte Fragen aus dem IDM-Skript „Agiles Projektmanagement“ (Stand des vorliegenden Skripts). Im Gesamtmodus sind ohne vorherige Themenbereichs-Tests neun Tests à 20 Fragen mit 12 leichten, 6 mittleren und 2 schwierigen Fragen möglich. Jeder neue Test verwendet bisher ungenutzte Fragen; der Vorrat ist endlich und wird offline nicht durch KI erweitert. Themenbereichs-Tests verbrauchen ebenfalls Fragen aus dem gemeinsamen Vorrat. Bei einem erschöpften Vorrat ist eine Wiederholung eines alten Tests weiterhin möglich. Der Verlauf wird pro Browser und Fach lokal gespeichert. Die Punkteberechnung dient dem Training und ist keine Zusicherung der offiziellen IDM-Bewertungslogik.
 
-## Schwierigkeit
-Bewusst leichter als der vorherige Trainer, mit überwiegend klaren Begriffs- und Verständnisfragen, kleinen Anwendungsfällen sowie wenigen schwierigeren Zuordnungen und Reihenfolgen.
+Die Fragen decken die fachlichen Kapitel ab. Nicht prüfungsrelevante Details der Praxisbeispiele werden nicht abgefragt. Kurze selbst formulierte Anwendungsfälle prüfen die zugrunde liegenden Konzepte. Zu jeder Lösung wird die gedruckte Skriptseite angegeben.
